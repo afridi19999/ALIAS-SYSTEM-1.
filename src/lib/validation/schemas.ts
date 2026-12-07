@@ -272,6 +272,20 @@ export const ConversationTurnSchema = z.object({
   ai_message: z.string(),
   extracted_updates: z.record(z.string(), z.any()).optional().default({}),
   confidence_scores: z.record(z.string(), z.number()).optional().default({}),
+  fact_classifications: z.record(z.string(), z.string()).optional().default({}),
+  contradictions: z
+    .array(
+      z.object({
+        fieldPath: z.string(),
+        previousValue: z.any().optional(),
+        newValue: z.any().optional(),
+        clarificationQuestion: z.string().optional(),
+      })
+    )
+    .optional()
+    .default([]),
+  diagnosis: z.record(z.string(), z.any()).optional(),
+  recommendations: z.record(z.string(), z.any()).optional(),
   status: z.enum(["collecting", "ready_for_confirmation"]).default("collecting"),
   missing_fields: z.array(z.string()).optional().default([]),
   quick_replies: z.array(z.string()).optional().default([]),

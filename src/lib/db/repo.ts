@@ -636,16 +636,31 @@ export const Repository = {
 
       const campaignUpdates: any = { artifact1Id: artifact._id };
       const brandName = artifact.client?.company_name || artifact.sections?.business_profile?.company_name?.value;
-      if (brandName && typeof brandName === "string" && brandName.trim().length >= 2 && brandName.toLowerCase() !== "name") {
-        const camp = await Campaign.findById(campaignId);
-        if (camp) {
-          const isDefault = !camp.name || camp.name === "New Marketing Campaign" || camp.name === "Untitled Campaign";
-          if (isDefault) {
-            campaignUpdates.name = brandName.trim();
-          }
-        }
+      const hasValidBrand =
+        brandName &&
+        typeof brandName === "string" &&
+        brandName.trim().length >= 2 &&
+        brandName.toLowerCase() !== "name";
+
+      if (hasValidBrand) {
+        await Promise.all([
+          Campaign.updateOne(
+            {
+              _id: campaignId,
+              $or: [
+                { name: "" },
+                { name: { $exists: false } },
+                { name: "New Marketing Campaign" },
+                { name: "Untitled Campaign" },
+              ],
+            },
+            { $set: { name: brandName.trim(), artifact1Id: artifact._id } }
+          ),
+          Campaign.updateOne({ _id: campaignId }, { $set: campaignUpdates }),
+        ]);
+      } else {
+        await Campaign.findByIdAndUpdate(campaignId, campaignUpdates);
       }
-      await Campaign.findByIdAndUpdate(campaignId, campaignUpdates);
       return artifact;
     }
 

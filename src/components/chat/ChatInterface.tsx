@@ -156,7 +156,7 @@ export default function ChatInterface({
       const res = await fetch(`/api/conversations/${campaignId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: textToSend }),
+        body: JSON.stringify({ message: textToSend, stream: true }),
       });
 
       if (!res.ok) {
@@ -177,7 +177,75 @@ export default function ChatInterface({
         return;
       }
 
-      const data = await res.json();
+      const contentType = res.headers.get("content-type") || "";
+      let data: any = null;
+
+      if (contentType.includes("text/event-stream") && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let sseBuffer = "";
+        let streamBubbleAdded = false;
+
+        const applyStreamingText = (partialText: string) => {
+          if (!partialText) return;
+          setIsLoading(false);
+          if (!streamBubbleAdded) {
+            streamBubbleAdded = true;
+            setMessages((prev) => [...prev, { _id: "__streaming__", sender: "ai", content: partialText }]);
+          } else {
+            setMessages((prev) =>
+              prev.map((m) => (m._id === "__streaming__" ? { ...m, content: partialText } : m))
+            );
+          }
+        };
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          sseBuffer += decoder.decode(value, { stream: true });
+
+          const blocks = sseBuffer.split("\n\n");
+          sseBuffer = blocks.pop() || "";
+
+          for (const block of blocks) {
+            const eventMatch = block.match(/^event:\s*(.+)$/m);
+            const dataMatch = block.match(/^data:\s*(.+)$/m);
+            if (!eventMatch || !dataMatch) continue;
+
+            const eventName = eventMatch[1].trim();
+            let payload: any = {};
+            try {
+              payload = JSON.parse(dataMatch[1]);
+            } catch {
+              continue;
+            }
+
+            if (eventName === "delta" && payload.partialMessage) {
+              applyStreamingText(payload.partialMessage);
+            } else if (eventName === "done") {
+              data = payload;
+            } else if (eventName === "error") {
+              if (streamBubbleAdded) {
+                setMessages((prev) => prev.filter((m) => m._id !== "__streaming__"));
+              }
+              if (payload.code === "AI_UNAVAILABLE" || payload.statusCode === 503) {
+                setIsAiUnavailable(true);
+              } else {
+                setFetchError(payload.error || "Server returned an error");
+              }
+              return;
+            }
+          }
+        }
+
+        if (streamBubbleAdded) {
+          setMessages((prev) => prev.filter((m) => m._id !== "__streaming__"));
+        }
+      } else {
+        data = await res.json();
+      }
+
+      if (!data) return;
 
       if (data.engine) {
         setEngine(data.engine);
